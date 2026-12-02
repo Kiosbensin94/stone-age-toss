@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Stone Age Toss — a prehistoric physics puzzle</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div id="brand">
+      <span id="wordmark">🪨</span>
+      <span id="game-title">STONE AGE TOSS</span>
+    </div>
+    <div id="hud">
+      <div class="hud-item" title="Level"><span class="hud-label">LEVEL</span><span id="hud-level">1/10</span></div>
+      <div class="hud-item" title="Score"><span class="hud-label">SCORE</span><span id="hud-score">0</span></div>
+      <div class="hud-item" title="Best total score"><span class="hud-label">BEST</span><span id="hud-best">0</span></div>
+      <div class="hud-item" title="Throws left"><span class="hud-label">THROWS</span><span id="hud-throws" aria-label="Throws left"></span></div>
+      <div class="hud-item" title="Wind"><span class="hud-label">WIND</span><span id="hud-wind">—</span></div>
+      <button id="btn-mute" class="icon-btn" type="button" aria-label="Toggle sound">🔊</button>
+      <button id="btn-menu" class="icon-btn" type="button" aria-label="Back to menu">☰</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <canvas id="game-canvas" width="960" height="600"></canvas>
+
+    <!-- Title / attract screen -->
+    <section id="screen-title" class="overlay">
+      <div class="panel">
+        <div class="logo-badge">🪨</div>
+        <h1>STONE AGE TOSS</h1>
+        <p class="tagline">A prehistoric throwing puzzle. Hurl the stone, ride the wind, land it on the beast.</p>
+        <div class="howto">
+          <div><span class="howto-key">DRAG</span> Pull back from the stone to aim — watch the pebble trail.</div>
+          <div><span class="howto-key">RELEASE</span> Let go to throw. Mind the wind!</div>
+          <div><span class="howto-key">LAND</span> Bonk the stone off the beast to clear the level.</div>
+        </div>
+        <div class="menu-buttons">
+          <button id="btn-play" class="btn primary" type="button">▶&nbsp; Play</button>
+          <button id="btn-levels" class="btn" type="button">Levels</button>
+        </div>
+        <p id="title-best" class="muted">Best total score: 0</p>
+      </div>
+    </section>
+
+    <!-- Level select -->
+    <section id="screen-levels" class="overlay hidden">
+      <div class="panel">
+        <h2>SELECT LEVEL</h2>
+        <div id="level-grid"></div>
+        <div class="menu-buttons">
+          <button id="btn-levels-back" class="btn" type="button">← Back</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level intro card -->
+    <section id="screen-intro" class="overlay hidden">
+      <div class="panel small">
+        <p class="muted">LEVEL <span id="intro-num">1</span> / 10</p>
+        <h2 id="intro-name">First Toss</h2>
+        <p id="intro-hint" class="tagline"></p>
+        <p class="level-facts"><span id="intro-wind"></span> · <span id="intro-throws"></span></p>
+        <div class="menu-buttons">
+          <button id="btn-start-level" class="btn primary" type="button">Hunt! →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level complete -->
+    <section id="screen-complete" class="overlay hidden">
+      <div class="panel small">
+        <p class="muted">LEVEL CLEAR!</p>
+        <div id="complete-stars" class="stars">★★★</div>
+        <h2 id="complete-name">First Toss</h2>
+        <div class="score-lines">
+          <div><span>Accuracy</span><b id="score-accuracy">0</b></div>
+          <div><span>Throws bonus</span><b id="score-throws">0</b></div>
+          <div><span>Time bonus</span><b id="score-time">0</b></div>
+          <div class="total"><span>Level score</span><b id="score-level">0</b></div>
+          <div class="total"><span>Total score</span><b id="score-total">0</b></div>
+        </div>
+        <div class="menu-buttons">
+          <button id="btn-next" class="btn primary" type="button">Next level →</button>
+          <button id="btn-replay" class="btn" type="button">Replay</button>
+          <button id="btn-complete-menu" class="btn" type="button">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Level failed -->
+    <section id="screen-failed" class="overlay hidden">
+      <div class="panel small">
+        <p class="muted">OUT OF THROWS</p>
+        <h2 id="failed-name">First Toss</h2>
+        <p class="tagline">So close! Adjust your throw and mind the wind.</p>
+        <div class="menu-buttons">
+          <button id="btn-retry" class="btn primary" type="button">↻ Retry level</button>
+          <button id="btn-failed-menu" class="btn" type="button">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Game complete -->
+    <section id="screen-done" class="overlay hidden">
+      <div class="panel">
+        <p class="muted">ALL LEVELS CLEAR!</p>
+        <div id="done-stars" class="stars">★★★</div>
+        <h2>THE GREAT HUNT COMPLETE</h2>
+        <p class="tagline">You threw your way through all 10 hunting grounds.</p>
+        <div class="score-lines">
+          <div class="total"><span>Total score</span><b id="done-total">0</b></div>
+          <div class="total"><span>Best total</span><b id="done-best">0</b></div>
+        </div>
+        <p id="done-newbest" class="newbest hidden">★ NEW BEST SCORE! ★</p>
+        <div class="menu-buttons">
+          <button id="btn-again" class="btn primary" type="button">↻ Play again</button>
+          <button id="btn-done-menu" class="btn" type="button">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="toast" class="hidden"></div>
+  </main>
+
+  <footer id="hintbar">
+    <span>🖱️ Drag from the stone to aim · release to throw</span>
+    <span class="keys">R retry · M mute · Esc menu</span>
+  </footer>
+</div>
+<script src="game.js"></script>
+</body>
+</html>
