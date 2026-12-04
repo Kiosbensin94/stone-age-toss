@@ -135,6 +135,84 @@ function storeSave() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* storage unavailable */ }
 }
 
+// ---------- Booth leaderboard (top 10, local only) ----------
+// Separate key from the progress save; no network, no login, no Wi-Fi.
+// A run is recorded when the player clears all 10 levels. The board is
+// shown on the title screen and on the results screen so the next
+// player in line can see the score to beat.
+const LEADERBOARD_KEY = 'utilityToss.leaderboard.v1';
+const LEADERBOARD_MAX = 10;
+let leaderboard = [];
+function loadLeaderboard() {
+  try {
+    const raw = localStorage.getItem(LEADERBOARD_KEY);
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (Array.isArray(data)) {
+      leaderboard = data
+        .filter((e) => e && typeof e.score === 'number' && typeof e.stars === 'number')
+        .sort((a, b) => b.score - a.score || b.stars - a.stars || a.date - b.date)
+        .slice(0, LEADERBOARD_MAX);
+    }
+  } catch (e) { /* fresh leaderboard on corrupt data */ }
+}
+function storeLeaderboard() {
+  try { localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(leaderboard)); } catch (e) { /* storage unavailable */ }
+}
+function addLeaderboardEntry(score, stars) {
+  leaderboard.push({ score, stars, date: Date.now() });
+  leaderboard.sort((a, b) => b.score - a.score || b.stars - a.stars || a.date - b.date);
+  leaderboard = leaderboard.slice(0, LEADERBOARD_MAX);
+  storeLeaderboard();
+}
+function fmtBoardDate(ts) {
+  try {
+    return new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  } catch (e) { return ''; }
+}
+function leaderboardHTML() {
+  if (leaderboard.length === 0) {
+    return '<p class="board-empty">No scores yet — be the first to clear all 10 levels!</p>';
+  }
+  let rows = '';
+  leaderboard.forEach((e, i) => {
+    rows += '<div class="board-row' + (i === 0 ? ' first' : '') + '">' +
+      '<span class="board-rank">' + (i + 1) + '</span>' +
+      '<span class="board-score">' + e.score + '</span>' +
+      '<span class="board-stars">★ ' + e.stars + '</span>' +
+      '<span class="board-date">' + fmtBoardDate(e.date) + '</span></div>';
+  });
+  return rows;
+}
+function renderLeaderboards() {
+  const titleEl = $('leaderboard-title');
+  if (titleEl) titleEl.innerHTML = leaderboardHTML();
+  const doneEl = $('leaderboard-done');
+  if (doneEl) doneEl.innerHTML = leaderboardHTML();
+}
+
+// ---------- Booth quick reset ----------
+// After a run ends, the next player must be able to start immediately,
+// and an abandoned cabinet must return to the title screen on its own.
+const DONE_IDLE_MS = 60000; // 60 s idle on the results screen -> title
+let doneIdleTimer = null;
+function clearDoneIdleTimer() {
+  if (doneIdleTimer) { clearTimeout(doneIdleTimer); doneIdleTimer = null; }
+}
+function armDoneIdleTimer() {
+  clearDoneIdleTimer();
+  doneIdleTimer = setTimeout(() => {
+    if (state === 'done') nextPlayer();
+  }, DONE_IDLE_MS);
+}
+function nextPlayer() {
+  // Fresh run for the next player: clear the previous run's scores.
+  clearDoneIdleTimer();
+  levelScores = new Array(LEVELS.length).fill(0);
+  totalScore = 0;
+  goTitle();
+}
+
 // ---------- Game state ----------
 let state = 'title';            // title | levels | intro | playing | complete | failed | done
 let levelIndex = 0;
@@ -426,6 +504,7 @@ function loadLevel(i) {
 }
 
 function showIntro(i) {
+  clearDoneIdleTimer();
   loadLevel(i);
   state = 'intro';
   $('intro-num').textContent = i + 1;
@@ -519,7 +598,11 @@ function showDone() {
   $('done-total').textContent = totalScore;
   $('done-best').textContent = save.best;
   $('done-newbest').classList.toggle('hidden', !newBest);
+  // Record this run on the booth leaderboard, then show it.
+  if (totalScore > 0) addLeaderboardEntry(totalScore, totalStars);
+  renderLeaderboards();
   showScreen('screen-done');
+  armDoneIdleTimer();
 }
 
 function nextLevel() {
@@ -549,8 +632,11 @@ function goTitle() {
   levelIndex = 0;
   level = LEVELS[0];
   levelTime = 0;
+  clearDoneIdleTimer();
+  levelScores = new Array(LEVELS.length).fill(0); totalScore = 0; // a fresh run starts at 0 — never carry the old run's total
   resetOrb();
   updateHUD();
+  renderLeaderboards();
   showScreen('screen-title');
 }
 
@@ -1156,10 +1242,12 @@ $('btn-retry').addEventListener('click', () => { sfx.click(); showIntro(levelInd
 $('btn-failed-menu').addEventListener('click', () => { sfx.click(); goTitle(); });
 $('btn-again').addEventListener('click', () => {
   sfx.click();
+  clearDoneIdleTimer();
   levelScores = new Array(LEVELS.length).fill(0);
   totalScore = 0;
   showIntro(0);
 });
+$('btn-next-player').addEventListener('click', () => { sfx.click(); nextPlayer(); });
 $('btn-done-menu').addEventListener('click', () => { sfx.click(); goTitle(); });
 $('btn-menu').addEventListener('click', () => { sfx.click(); goTitle(); });
 
@@ -1173,10 +1261,16 @@ function toggleMute() {
 $('btn-mute').addEventListener('click', toggleMute);
 
 document.addEventListener('keydown', (e) => {
+  if (state === 'done') armDoneIdleTimer(); // any keypress resets the booth idle countdown
   if (e.key === 'm' || e.key === 'M') toggleMute();
   else if (e.key === 'Escape') { if (state !== 'title') goTitle(); }
   else if ((e.key === 'r' || e.key === 'R') && state === 'playing') { showIntro(levelIndex); }
   else if (e.key === 'Enter' && state === 'intro') { beginLevel(); }
+});
+
+// Any tap on the results screen resets the booth idle countdown.
+document.addEventListener('pointerdown', () => {
+  if (state === 'done') armDoneIdleTimer();
 });
 
 // ---------- Debug / test API (harmless in production) ----------
@@ -1185,6 +1279,9 @@ window.UT = {
   get levelIndex() { return levelIndex; },
   get score() { return totalScore; },
   get throwsLeft() { return throwsLeft; },
+  get leaderboard() { return leaderboard.slice(); },
+  get doneIdleMs() { return DONE_IDLE_MS; },
+  get doneIdleArmed() { return doneIdleTimer !== null; },
   levels: LEVELS,
   startLevel(i) {
     loadLevel(i);
@@ -1213,6 +1310,7 @@ window.UT = {
 
 // ---------- Init ----------
 loadSave();
+loadLeaderboard();
 muted = save.muted;
 $('btn-mute').textContent = muted ? '🔇' : '🔊';
 resizeCanvas();
@@ -1220,4 +1318,5 @@ loadLevel(0);
 state = 'title';
 showScreen('screen-title');
 updateHUD();
+renderLeaderboards();
 requestAnimationFrame(loop);

@@ -321,6 +321,41 @@ h2 {
   animation: pop 0.3s ease-out;
 }
 
+/* Booth leaderboard (top 10, local only) */
+.board-wrap { margin-top: 16px; }
+.board-title {
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: var(--amber-soft);
+  margin-bottom: 6px;
+}
+.board {
+  max-height: 150px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(23, 16, 10, 0.6);
+  padding: 4px 10px;
+  text-align: left;
+}
+.board-empty { color: var(--muted); font-size: 13px; padding: 8px 2px; text-align: center; }
+.board-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+  font-size: 14px;
+  border-bottom: 1px dashed rgba(196, 160, 110, 0.18);
+}
+.board-row:last-child { border-bottom: none; }
+.board-row.first { color: var(--gold); font-weight: 800; }
+.board-rank { width: 20px; font-weight: 900; color: var(--muted); text-align: center; }
+.board-row.first .board-rank { color: var(--gold); }
+.board-score { font-weight: 800; }
+.board-stars { color: var(--gold); font-size: 12px; letter-spacing: 1px; }
+.board-date { margin-left: auto; color: var(--muted); font-size: 12px; }
+
 /* Toast */
 #toast {
   position: absolute;
