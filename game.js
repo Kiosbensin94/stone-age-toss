@@ -27,7 +27,7 @@ const LEVELS = [
     name: 'First Hunt',
     hint: 'Pull back from the stone, aim along the pebble trail, release to throw.',
     wind: 0, throws: 3,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 700, y: GY - 38, r: 38 }],
     walls: [],
   },
@@ -35,7 +35,7 @@ const LEVELS = [
     name: 'Over the Ridge',
     hint: 'A ridge blocks the low line. Arc the stone high over it.',
     wind: 10, throws: 3,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 750, y: GY - 38, r: 38 }],
     walls: [{ x: 430, y: 380, w: 24, h: 180 }],
   },
@@ -43,7 +43,7 @@ const LEVELS = [
     name: 'Running Prey',
     hint: 'The beast slides back and forth. Time your throw!',
     wind: 20, throws: 3,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 640, y: GY - 36, r: 36, move: { axis: 'x', amp: 110, speed: 1.4, phase: 0 } }],
     walls: [],
   },
@@ -51,7 +51,7 @@ const LEVELS = [
     name: 'Twin Beasts',
     hint: 'Two beasts — one on the ground, one up on the ledge. Either one wins.',
     wind: -15, throws: 3,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [
       { x: 600, y: GY - 34, r: 34 },
       { x: 830, y: 430, r: 34 },
@@ -62,7 +62,7 @@ const LEVELS = [
     name: 'The Ravine',
     hint: 'Thread the stone through the narrow gap in the rocks.',
     wind: 30, throws: 4,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 780, y: GY - 36, r: 36 }],
     walls: [
       { x: 480, y: 190, w: 24, h: 205 },
@@ -73,7 +73,7 @@ const LEVELS = [
     name: 'Storm Ridge',
     hint: 'A strong wind pushes right. Aim left of the ledge and let it carry.',
     wind: 120, throws: 3,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 780, y: 402, r: 36 }],
     walls: [{ x: 700, y: 440, w: 160, h: 16 }],
   },
@@ -81,7 +81,7 @@ const LEVELS = [
     name: 'The Pit',
     hint: 'The beast waits in a pit. Drop the stone in from above — no rolling in.',
     wind: -20, throws: 4,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 730, y: GY - 34, r: 34 }],
     walls: [
       { x: 640, y: 470, w: 24, h: 90 },
@@ -92,7 +92,7 @@ const LEVELS = [
     name: 'Cliff Top',
     hint: 'The beast is way up on a high cliff. Give it a big, high arc.',
     wind: 40, throws: 3,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 700, y: 322, r: 36 }],
     walls: [{ x: 620, y: 360, w: 160, h: 16 }],
   },
@@ -100,7 +100,7 @@ const LEVELS = [
     name: 'Double Hunt',
     hint: 'A ridge, a moving beast, and steady wind — all at once.',
     wind: 60, throws: 4,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 700, y: GY - 34, r: 34, move: { axis: 'x', amp: 80, speed: 1.8, phase: 0 } }],
     walls: [{ x: 430, y: 400, w: 24, h: 160 }],
   },
@@ -108,7 +108,7 @@ const LEVELS = [
     name: 'The Great Hunt',
     hint: 'Through the ravine, onto a moving beast, against the wind. Bring it home.',
     wind: -80, throws: 5,
-    thrower: { x: 90, y: GY - ORB_R },
+    thrower: { x: 170, y: GY - ORB_R },
     targets: [{ x: 760, y: GY - 34, r: 34, move: { axis: 'x', amp: 70, speed: 2.0, phase: 0 } }],
     walls: [
       { x: 520, y: 190, w: 24, h: 205 },
@@ -227,7 +227,7 @@ let throwStartTime = 0;         // levelTime when the winning throw was released
 let winDist = 0;                // distance from beast center at win (for accuracy)
 let muted = false;
 
-const orb = { x: 90, y: GY - ORB_R, vx: 0, vy: 0, onSurface: false };
+const orb = { x: 170, y: GY - ORB_R, vx: 0, vy: 0, onSurface: false };
 let dragging = false;
 let dragVec = { x: 0, y: 0 };   // thrower - pointer (pull vector)
 let dragLen = 0;
