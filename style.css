@@ -310,6 +310,7 @@ h2 {
   border-bottom: 1px dashed rgba(196, 160, 110, 0.25);
   padding-bottom: 5px;
 }
+.score-lines > div.hidden { display: none; }
 .score-lines .total { font-weight: 800; font-size: 16px; border-bottom: none; }
 .score-lines b { color: var(--amber-soft); }
 

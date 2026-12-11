@@ -140,7 +140,7 @@ function storeSave() {
 // A run is recorded when the player clears all 10 levels. The board is
 // shown on the title screen and on the results screen so the next
 // player in line can see the score to beat.
-const LEADERBOARD_KEY = 'utilityToss.leaderboard.v1';
+const LEADERBOARD_KEY = 'utilityToss.leaderboard.v2'; // v2: score formula changed (final-level multiplier)
 const LEADERBOARD_MAX = 10;
 let leaderboard = [];
 function loadLeaderboard() {
@@ -300,8 +300,39 @@ const sfx = {
     [392, 494, 587].forEach((f, i) => tone(f, 0.24, 'triangle', 0.14, null, 0.05 + i * 0.1));
   },
   lose() { tone(150, 0.5, 'sawtooth', 0.1, 55); },
-  star() { tone(880, 0.12, 'triangle', 0.12); },
+  star() { tone(880, 0.12, 'triangle', 0.12); tone(1318, 0.16, 'triangle', 0.1, null, 0.09); },
+  roar() { // the bonked beast complains
+    tone(98, 0.55, 'sawtooth', 0.16, 52);
+    tone(147, 0.45, 'square', 0.05, 73, 0.05);
+    noiseWhoosh(0.4, 0.08);
+  },
 };
+
+// ---------- Ambient music (synth loop, starts on first interaction) ----------
+// Soft hand-drum pattern + sparse pentatonic flute. Very low volume,
+// respects the mute toggle, no audio files.
+let musicTimer = null;
+let musicStep = 0;
+const FLUTE_NOTES = [392, 440, 523, 587, 659, 587, 523, 440];
+function musicTick() {
+  if (muted || !audioCtx) return;
+  const s = musicStep % 16;
+  if (s % 4 === 0) tone(96, 0.16, 'sine', 0.10, 52);          // deep drum
+  if (s === 6 || s === 14) tone(150, 0.09, 'sine', 0.05, 80); // off-beat tap
+  if (s % 2 === 0 && Math.random() < 0.55) {                  // flute phrase
+    const n = FLUTE_NOTES[(musicStep >> 1) % FLUTE_NOTES.length];
+    tone(n, 0.42, 'triangle', 0.028, n * 1.005);
+  }
+  musicStep++;
+}
+function startMusic() {
+  if (musicTimer || muted) return;
+  if (!ac()) return;
+  musicTimer = setInterval(musicTick, 265); // ~113 bpm eighth notes
+}
+function stopMusic() {
+  if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
+}
 
 // ---------- Physics ----------
 function targetPos(t, time) {
@@ -568,8 +599,13 @@ function starsFor(used, allowed) {
 function levelScoreCalc(accuracyDist, targetR, throwsRemaining, elapsedSec) {
   const accuracy = Math.round(500 + 500 * Math.max(0, 1 - accuracyDist / (targetR + 6)));
   const throwBonus = 200 * throwsRemaining;
-  const timeBonus = Math.max(0, Math.round(300 - elapsedSec * 15));
-  return { accuracy, throwBonus, timeBonus, total: accuracy + throwBonus + timeBonus };
+  // Honest time bonus: counted from level start, with an 8 s grace to read
+  // the hint and line up the first throw.
+  const timeBonus = Math.max(0, Math.round(300 - Math.max(0, elapsedSec - 8) * 12));
+  // Final levels are worth more: x1.5 on levels 8-10.
+  const mult = levelIndex >= 7 ? 1.5 : 1;
+  const total = Math.round((accuracy + throwBonus + timeBonus) * mult);
+  return { accuracy, throwBonus, timeBonus, mult, total };
 }
 
 function resolveWin(win) {
@@ -580,7 +616,7 @@ function resolveWin(win) {
   const p = targetPos(hitTarget, levelTime);
   burst(p.x, p.y + hitTarget.r * 0.9, '#c9b18a', 16, 160); // dust at its feet
   burst(p.x, p.y, '#ffffff', 10, 220);                     // impact flash sparks
-  const elapsed = Math.max(0, levelTime - throwStartTime);
+  const elapsed = levelTime; // from level start (see levelScoreCalc grace)
   const sc = levelScoreCalc(winDist, hitTarget.r, throwsLeft, elapsed);
   const stars = starsFor(throwsUsed, level.throws);
   runStars[levelIndex] = stars;
@@ -591,7 +627,9 @@ function resolveWin(win) {
   if (totalScore > save.best) save.best = totalScore;
   storeSave();
   updateHUD();
+  sfx.roar();
   sfx.win();
+  setTimeout(() => sfx.star(), 420);
   burst(orb.x, orb.y, '#ff8c2e', 42, 300); // embers
   burst(orb.x, orb.y, '#ffcf5e', 24, 220);
   burst(orb.x, orb.y, '#7da05c', 18, 180); // leaves
@@ -603,6 +641,7 @@ function resolveWin(win) {
     $('score-accuracy').textContent = sc.accuracy;
     $('score-throws').textContent = sc.throwBonus;
     $('score-time').textContent = sc.timeBonus;
+    $('score-mult-row').classList.toggle('hidden', sc.mult <= 1);
     $('score-level').textContent = sc.total;
     $('score-total').textContent = totalScore;
     $('btn-next').textContent = levelIndex + 1 < LEVELS.length ? 'Next level →' : 'See results →';
@@ -909,25 +948,67 @@ function drawVine(x, y0, len) {
   }
 }
 
+// Per-level sky palettes: the hunt travels from afternoon to night.
+// Keyframes at levels 1 / 4 / 7 / 10, interpolated between.
+const SKY_KEYS = [
+  { at: 0, stops: ['#3a2a4a', '#9a5426', '#e08a2e', '#f0a83e'], sunY: 150, sun: '#ffe3a0', starA: 0 },
+  { at: 3, stops: ['#2e1a2e', '#7a3b1e', '#c96a24', '#e08a2e'], sunY: 185, sun: '#ffd98a', starA: 0.08 },
+  { at: 6, stops: ['#1d1430', '#5c2a20', '#9a4a1e', '#c96a24'], sunY: 240, sun: '#ffb060', starA: 0.35 },
+  { at: 9, stops: ['#0d0f26', '#33203a', '#6a3420', '#9a5426'], sunY: 320, sun: '#ff8c4a', starA: 0.8 },
+];
+function hexLerp(a, b, k) {
+  const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
+  const pb = [1, 3, 5].map((i) => parseInt(b.slice(i, i + 2), 16));
+  return 'rgb(' + pa.map((v, i) => Math.round(v + (pb[i] - v) * k)).join(',') + ')';
+}
+function skyPalette() {
+  const i = levelIndex;
+  let a = SKY_KEYS[0], b = SKY_KEYS[SKY_KEYS.length - 1];
+  for (let s = 0; s < SKY_KEYS.length - 1; s++) {
+    if (i >= SKY_KEYS[s].at && i <= SKY_KEYS[s + 1].at) { a = SKY_KEYS[s]; b = SKY_KEYS[s + 1]; break; }
+  }
+  const k = b.at === a.at ? 0 : (i - a.at) / (b.at - a.at);
+  return {
+    stops: a.stops.map((c, j) => hexLerp(c, b.stops[j], k)),
+    sunY: a.sunY + (b.sunY - a.sunY) * k,
+    sun: hexLerp(a.sun, b.sun, k),
+    starA: a.starA + (b.starA - a.starA) * k,
+  };
+}
+
 function drawBackground() {
-  // Sunset sky over a prehistoric jungle valley.
+  const pal = skyPalette();
+  // Sky over a prehistoric jungle valley, shifting toward night.
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#2e1a2e');
-  g.addColorStop(0.45, '#7a3b1e');
-  g.addColorStop(0.75, '#c96a24');
-  g.addColorStop(1, '#e08a2e');
+  g.addColorStop(0, pal.stops[0]);
+  g.addColorStop(0.45, pal.stops[1]);
+  g.addColorStop(0.75, pal.stops[2]);
+  g.addColorStop(1, pal.stops[3]);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // Low sun, right side.
-  const sg = ctx.createRadialGradient(790, 170, 6, 790, 170, 150);
+  // Stars fade in on the later levels.
+  if (pal.starA > 0.02) {
+    ctx.fillStyle = 'rgba(245, 240, 220,' + (0.75 * pal.starA).toFixed(2) + ')';
+    for (let i = 0; i < 70; i++) {
+      const sx = (i * 137) % W;
+      const sy = (i * 89) % 300;
+      const tw = 0.6 + 0.4 * Math.sin(levelTime * 2 + i);
+      ctx.globalAlpha = tw;
+      ctx.beginPath(); ctx.arc(sx, sy, i % 5 === 0 ? 1.8 : 1.1, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Low sun, right side, sinking as levels progress.
+  const sg = ctx.createRadialGradient(790, pal.sunY, 6, 790, pal.sunY, 150);
   sg.addColorStop(0, 'rgba(255, 214, 130, 0.9)');
   sg.addColorStop(0.35, 'rgba(255, 170, 80, 0.45)');
   sg.addColorStop(1, 'rgba(255, 170, 80, 0)');
   ctx.fillStyle = sg;
-  ctx.beginPath(); ctx.arc(790, 170, 150, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#ffd98a';
-  ctx.beginPath(); ctx.arc(790, 170, 40, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(790, pal.sunY, 150, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = pal.sun;
+  ctx.beginPath(); ctx.arc(790, pal.sunY, 40, 0, Math.PI * 2); ctx.fill();
 
   // Volcano silhouette, left side, with crater glow and a faint smoke plume.
   ctx.fillStyle = '#241420';
@@ -1239,6 +1320,133 @@ function drawTargets(time) {
   }
 }
 
+// The caveman thrower, drawn in code, standing left of the slab.
+// Poses: idle bob, leans into the drag, arm follows through in flight,
+// both arms up celebrating while the beast reels.
+function drawCaveman() {
+  const t = level.thrower;
+  const celebrate = flinchT > 0;
+  const hop = celebrate ? Math.abs(Math.sin(levelTime * 10)) * 7 : 0;
+  const bob = Math.sin(levelTime * 2.4) * 1.6;
+  const lean = dragging ? (dragLen / MAX_DRAG) * 0.16 : 0;
+  const x = t.x - 58;
+  const feetY = GY - hop;
+  ctx.save();
+  ctx.translate(x, feetY);
+  ctx.rotate(-lean);
+  ctx.translate(0, bob * 0.4);
+
+  const skin = '#c98a5a';
+  const skinDark = '#a96f42';
+  const fur = '#6a4a2a';
+  const furDark = '#4e3520';
+
+  // legs + feet
+  ctx.strokeStyle = skinDark;
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-4, -34); ctx.lineTo(-9, -4); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(7, -34); ctx.lineTo(13, -4); ctx.stroke();
+  ctx.fillStyle = skinDark;
+  ctx.beginPath(); ctx.ellipse(-6, -2, 8, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(16, -2, 8, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+
+  // back arm
+  ctx.strokeStyle = skinDark;
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  if (celebrate) { ctx.moveTo(-6, -62); ctx.lineTo(-22, -86); }
+  else { ctx.moveTo(-6, -62); ctx.lineTo(-16, -40); }
+  ctx.stroke();
+
+  // fur tunic (one-shoulder, spotted)
+  ctx.fillStyle = fur;
+  ctx.beginPath();
+  ctx.moveTo(-14, -70);
+  ctx.lineTo(12, -64);
+  ctx.lineTo(16, -30);
+  ctx.lineTo(8, -36);
+  ctx.lineTo(2, -29);
+  ctx.lineTo(-5, -37);
+  ctx.lineTo(-12, -30);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = furDark;
+  for (const [px, py, pr] of [[-6, -56, 4], [6, -48, 5], [-2, -40, 3.5], [9, -60, 3]]) {
+    ctx.beginPath(); ctx.ellipse(px, py, pr, pr * 0.7, 0.4, 0, Math.PI * 2); ctx.fill();
+  }
+  // shoulder strap
+  ctx.strokeStyle = furDark;
+  ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(-12, -70); ctx.lineTo(12, -52); ctx.stroke();
+
+  // head: skin, heavy brow, wild hair, beard
+  ctx.fillStyle = skin;
+  ctx.beginPath(); ctx.arc(2, -82, 15, 0, Math.PI * 2); ctx.fill();
+  // beard
+  ctx.fillStyle = '#3a2a1a';
+  ctx.beginPath();
+  ctx.moveTo(-9, -78);
+  ctx.quadraticCurveTo(2, -60, 14, -76);
+  ctx.quadraticCurveTo(10, -68, 3, -67);
+  ctx.quadraticCurveTo(-5, -68, -9, -78);
+  ctx.fill();
+  // hair tufts
+  ctx.fillStyle = '#2e2013';
+  for (const [hx, hy, hr] of [[-10, -90, 8], [0, -96, 9], [11, -91, 8], [14, -82, 6]]) {
+    ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill();
+  }
+  // bone hair tie
+  ctx.strokeStyle = '#f5ead2';
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(8, -100); ctx.lineTo(18, -106); ctx.stroke();
+  ctx.fillStyle = '#f5ead2';
+  ctx.beginPath(); ctx.arc(8, -100, 3, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(18, -106, 3, 0, Math.PI * 2); ctx.fill();
+  // eye + brow (determined when aiming, happy when celebrating)
+  ctx.fillStyle = '#1c1410';
+  ctx.beginPath(); ctx.arc(9, -84, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2e2013';
+  ctx.lineWidth = 3.5;
+  ctx.beginPath();
+  if (celebrate) { ctx.moveTo(3, -90); ctx.quadraticCurveTo(9, -93, 15, -90); }
+  else { ctx.moveTo(3, -91); ctx.lineTo(15, -88); }
+  ctx.stroke();
+  // grin
+  ctx.strokeStyle = '#5a3a22';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  if (celebrate) ctx.arc(7, -74, 5, 0.15 * Math.PI, 0.85 * Math.PI);
+  else { ctx.moveTo(4, -73); ctx.lineTo(12, -74); }
+  ctx.stroke();
+
+  // throwing arm: reaches to the stone while aiming, follows through
+  // in flight, punches the sky on a bonk.
+  ctx.strokeStyle = skin;
+  ctx.lineWidth = 8.5;
+  ctx.beginPath();
+  ctx.moveTo(8, -64);
+  if (celebrate) {
+    ctx.lineTo(26, -92);
+  } else if (phase === 'flying') {
+    ctx.lineTo(34, -78);
+  } else if (dragging) {
+    const hx = (t.x - dragVec.x * 0.28) - x;
+    const hy = (t.y - dragVec.y * 0.28) - feetY;
+    ctx.quadraticCurveTo(24, -52, hx, hy);
+  } else {
+    ctx.quadraticCurveTo(26, -56, 40, -48);
+  }
+  ctx.stroke();
+  // hand
+  ctx.fillStyle = skin;
+  const hand = celebrate ? [26, -92] : phase === 'flying' ? [34, -78]
+    : dragging ? [(t.x - dragVec.x * 0.28) - x, (t.y - dragVec.y * 0.28) - feetY] : [40, -48];
+  ctx.beginPath(); ctx.arc(hand[0], hand[1], 5, 0, Math.PI * 2); ctx.fill();
+
+  ctx.restore();
+}
+
 function drawThrower() {
   const t = level.thrower;
   // flat-topped rock slab to throw from
@@ -1252,6 +1460,8 @@ function drawThrower() {
   ctx.beginPath(); ctx.arc(t.x - 58, GY - 3, 6, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(t.x + 56, GY - 2, 5, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(t.x + 66, GY - 4, 3.5, 0, Math.PI * 2); ctx.fill();
+
+  drawCaveman();
 
   if (phase === 'aim' || phase === 'resolved') {
     // leather sling band while dragging
@@ -1331,9 +1541,12 @@ function drawTrajectory() {
   const vx = dragVec.x * POWER_SCALE;
   const vy = dragVec.y * POWER_SCALE;
   const pts = predictPath(vx, vy);
-  for (let i = 0; i < pts.length; i++) {
+  // Show the first ~75% of the flight, fading out — enough to aim,
+  // not enough to make static levels trivial.
+  const shown = Math.min(pts.length, Math.max(4, Math.floor(pts.length * 0.75)));
+  for (let i = 0; i < shown; i++) {
     const p = pts[i];
-    const a = 0.9 * (1 - i / pts.length) + 0.1;
+    const a = 0.9 * (1 - i / shown) + 0.05;
     ctx.fillStyle = 'rgba(240, 217, 168, ' + a.toFixed(2) + ')'; // tiny pebbles / dust motes
     ctx.beginPath(); ctx.arc(p.x, p.y, i % 4 === 0 ? 4 : 2.6, 0, Math.PI * 2); ctx.fill();
   }
@@ -1447,7 +1660,8 @@ function toggleMute() {
   save.muted = muted;
   storeSave();
   $('btn-mute').textContent = muted ? '🔇' : '🔊';
-  if (!muted) sfx.click();
+  if (muted) stopMusic();
+  else { sfx.click(); startMusic(); }
 }
 $('btn-mute').addEventListener('click', toggleMute);
 
@@ -1464,6 +1678,7 @@ document.addEventListener('keydown', (e) => {
 // Any tap resets the idle countdowns; a tap during attract exits it.
 document.addEventListener('pointerdown', () => {
   noteActivity();
+  startMusic(); // first interaction unlocks audio (autoplay policy)
   if (state === 'attract') exitAttract();
   if (state === 'done') armDoneIdleTimer();
 });
