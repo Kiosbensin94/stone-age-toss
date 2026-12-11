@@ -120,6 +120,11 @@
           <div class="total"><span>Best total</span><b id="done-best">0</b></div>
         </div>
         <p id="done-newbest" class="newbest hidden">★ NEW BEST SCORE! ★</p>
+        <div class="initials-row">
+          <label for="done-initials">Your initials (optional)</label>
+          <input id="done-initials" type="text" maxlength="3" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" placeholder="ABC">
+        </div>
         <div id="leaderboard-done-wrap" class="board-wrap">
           <p class="board-title">🏆 BOOTH TOP 10</p>
           <div id="leaderboard-done" class="board"></div>
@@ -132,6 +137,15 @@
       </div>
     </section>
 
+    <!-- Attract mode: self-playing demo, any tap returns to title -->
+    <section id="screen-attract" class="overlay attract hidden">
+      <div class="attract-wrap">
+        <p class="attract-title">STONE AGE TOSS</p>
+        <p class="attract-tap">TAP TO PLAY</p>
+      </div>
+    </section>
+
+    <div id="level-banner" class="hidden"></div>
     <div id="toast" class="hidden"></div>
   </main>
 

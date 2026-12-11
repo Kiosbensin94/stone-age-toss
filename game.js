@@ -151,6 +151,8 @@ function loadLeaderboard() {
     if (Array.isArray(data)) {
       leaderboard = data
         .filter((e) => e && typeof e.score === 'number' && typeof e.stars === 'number')
+        .map((e) => ({ score: e.score, stars: e.stars, date: e.date || 0,
+          name: typeof e.name === 'string' ? e.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() : '' }))
         .sort((a, b) => b.score - a.score || b.stars - a.stars || a.date - b.date)
         .slice(0, LEADERBOARD_MAX);
     }
@@ -160,10 +162,12 @@ function storeLeaderboard() {
   try { localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(leaderboard)); } catch (e) { /* storage unavailable */ }
 }
 function addLeaderboardEntry(score, stars) {
-  leaderboard.push({ score, stars, date: Date.now() });
+  const entry = { score, stars, date: Date.now(), name: '' };
+  leaderboard.push(entry);
   leaderboard.sort((a, b) => b.score - a.score || b.stars - a.stars || a.date - b.date);
   leaderboard = leaderboard.slice(0, LEADERBOARD_MAX);
   storeLeaderboard();
+  return entry;
 }
 function fmtBoardDate(ts) {
   try {
@@ -178,6 +182,7 @@ function leaderboardHTML() {
   leaderboard.forEach((e, i) => {
     rows += '<div class="board-row' + (i === 0 ? ' first' : '') + '">' +
       '<span class="board-rank">' + (i + 1) + '</span>' +
+      (e.name ? '<span class="board-name">' + e.name + '</span>' : '') +
       '<span class="board-score">' + e.score + '</span>' +
       '<span class="board-stars">★ ' + e.stars + '</span>' +
       '<span class="board-date">' + fmtBoardDate(e.date) + '</span></div>';
@@ -209,6 +214,9 @@ function nextPlayer() {
   // Fresh run for the next player: clear the previous run's scores.
   clearDoneIdleTimer();
   levelScores = new Array(LEVELS.length).fill(0);
+  runStars = new Array(LEVELS.length).fill(0);
+  runRecorded = false;
+  recordedEntry = null;
   totalScore = 0;
   goTitle();
 }
@@ -222,6 +230,9 @@ let phase = 'aim';              // aim | flying | resolved
 let throwsLeft = 3;
 let throwsUsed = 0;
 let levelScores = new Array(LEVELS.length).fill(0);
+let runStars = new Array(LEVELS.length).fill(0); // stars earned THIS run (leaderboard fairness)
+let runRecorded = false;        // this run already has a leaderboard entry
+let recordedEntry = null;       // the entry object for this run (initials / score updates)
 let totalScore = 0;
 let throwStartTime = 0;         // levelTime when the winning throw was released
 let winDist = 0;                // distance from beast center at win (for accuracy)
@@ -422,7 +433,7 @@ window.addEventListener('resize', resizeCanvas);
 
 // ---------- DOM helpers ----------
 const $ = (id) => document.getElementById(id);
-const screens = ['screen-title', 'screen-levels', 'screen-intro', 'screen-complete', 'screen-failed', 'screen-done'];
+const screens = ['screen-title', 'screen-levels', 'screen-intro', 'screen-complete', 'screen-failed', 'screen-done', 'screen-attract'];
 function showScreen(id) {
   for (const s of screens) $(s).classList.add('hidden');
   if (id) $(id).classList.remove('hidden');
@@ -521,6 +532,33 @@ function beginLevel() {
   updateHUD();
 }
 
+// Booth flow: Play drops straight into the level — first throw in under
+// 5 seconds. Only levels that introduce a new mechanic keep the intro
+// card; the rest get a non-blocking hint banner that fades on its own.
+const INTRO_LEVELS = new Set([2, 4, 5, 9]); // moving prey, ravine, storm wind, final
+let bannerTimer = null;
+function showLevelBanner() {
+  const el = $('level-banner');
+  el.innerHTML = '<b>LEVEL ' + (levelIndex + 1) + ' — ' + level.name + '</b><span>' + level.hint + '</span>';
+  el.classList.remove('hidden');
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+function startLevelFlow(i) {
+  if (INTRO_LEVELS.has(i)) { showIntro(i); return; }
+  clearDoneIdleTimer();
+  loadLevel(i);
+  beginLevel();
+  showLevelBanner();
+}
+function freshRun() {
+  levelScores = new Array(LEVELS.length).fill(0);
+  runStars = new Array(LEVELS.length).fill(0);
+  runRecorded = false;
+  recordedEntry = null;
+  totalScore = 0;
+}
+
 function starsFor(used, allowed) {
   if (used <= 1) return 3;
   if (used <= Math.ceil(allowed / 2)) return 2;
@@ -545,6 +583,7 @@ function resolveWin(win) {
   const elapsed = Math.max(0, levelTime - throwStartTime);
   const sc = levelScoreCalc(winDist, hitTarget.r, throwsLeft, elapsed);
   const stars = starsFor(throwsUsed, level.throws);
+  runStars[levelIndex] = stars;
   levelScores[levelIndex] = sc.total;
   totalScore = levelScores.reduce((a, b) => a + b, 0);
   if (stars > save.stars[levelIndex]) save.stars[levelIndex] = stars;
@@ -589,7 +628,8 @@ function resolveMiss() {
 
 function showDone() {
   state = 'done';
-  const totalStars = save.stars.reduce((a, b) => a + b, 0);
+  // Stars from THIS run only — never inherit a previous player's record.
+  const totalStars = runStars.reduce((a, b) => a + b, 0);
   const maxStars = LEVELS.length * 3;
   const newBest = totalScore >= save.best && totalScore > 0;
   $('done-stars').innerHTML =
@@ -598,15 +638,29 @@ function showDone() {
   $('done-total').textContent = totalScore;
   $('done-best').textContent = save.best;
   $('done-newbest').classList.toggle('hidden', !newBest);
-  // Record this run on the booth leaderboard, then show it.
-  if (totalScore > 0) addLeaderboardEntry(totalScore, totalStars);
+  // Record this run on the booth leaderboard exactly once. Replaying
+  // level 10 and seeing results again updates the same entry instead
+  // of adding a duplicate.
+  if (totalScore > 0) {
+    if (!runRecorded) {
+      recordedEntry = addLeaderboardEntry(totalScore, totalStars);
+      runRecorded = true;
+    } else if (recordedEntry && leaderboard.includes(recordedEntry)) {
+      recordedEntry.score = totalScore;
+      recordedEntry.stars = totalStars;
+      leaderboard.sort((a, b) => b.score - a.score || b.stars - a.stars || a.date - b.date);
+      storeLeaderboard();
+    }
+  }
+  const initialsEl = $('done-initials');
+  if (initialsEl) initialsEl.value = recordedEntry ? recordedEntry.name : '';
   renderLeaderboards();
   showScreen('screen-done');
   armDoneIdleTimer();
 }
 
 function nextLevel() {
-  if (levelIndex + 1 < LEVELS.length) showIntro(levelIndex + 1);
+  if (levelIndex + 1 < LEVELS.length) startLevelFlow(levelIndex + 1);
   else showDone();
 }
 
@@ -622,7 +676,7 @@ function buildLevelGrid() {
       '<span class="lvl-num">' + (i + 1) + '</span>' +
       '<span class="lvl-stars">' + '★'.repeat(save.stars[i]) + '</span>' +
       '<span class="lvl-name" style="font-size:10px;color:#c4a06e">' + lv.name + '</span>';
-    b.addEventListener('click', () => { sfx.click(); showIntro(i); });
+    b.addEventListener('click', () => { sfx.click(); startLevelFlow(i); });
     grid.appendChild(b);
   });
 }
@@ -633,11 +687,12 @@ function goTitle() {
   level = LEVELS[0];
   levelTime = 0;
   clearDoneIdleTimer();
-  levelScores = new Array(LEVELS.length).fill(0); totalScore = 0; // a fresh run starts at 0 — never carry the old run's total
+  freshRun(); // a fresh run starts at 0 — never carry the old run's total
   resetOrb();
   updateHUD();
   renderLeaderboards();
   showScreen('screen-title');
+  armAttractTimer();
 }
 
 // ---------- Input (pointer = mouse + touch) ----------
@@ -649,11 +704,27 @@ function canvasPos(e) {
   };
 }
 
+// Tablet-friendly grab: radius scales with the display so the stone is
+// easy to grab on a small screen, and a drag may also start anywhere in
+// the left half of the arena (relative pull) so the finger never covers
+// the stone and a full-power pull stays on screen.
+let dragAnchor = null; // pointer start for relative drags; null = absolute
+function grabRadius() {
+  return Math.max(110, Math.min(260, 72 * viewScale));
+}
 canvas.addEventListener('pointerdown', (e) => {
+  noteActivity();
+  if (state === 'attract') { exitAttract(); return; }
   if (state !== 'playing' || phase !== 'aim') return;
   const p = canvasPos(e);
   const d = Math.hypot(p.x - orb.x, p.y - orb.y);
-  if (d > 110) return; // must grab near the stone
+  if (d <= grabRadius()) {
+    dragAnchor = null; // classic slingshot from the stone
+  } else if (p.x < W * 0.45) {
+    dragAnchor = p; // relative pull from wherever the finger landed
+  } else {
+    return;
+  }
   dragging = true;
   dragVec = { x: 0, y: 0 }; dragLen = 0;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
@@ -663,8 +734,9 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (!dragging) return;
   const p = canvasPos(e);
-  let dx = orb.x - p.x;
-  let dy = orb.y - p.y;
+  const origin = dragAnchor || orb;
+  let dx = origin.x - p.x;
+  let dy = origin.y - p.y;
   const len = Math.hypot(dx, dy);
   if (len > MAX_DRAG) { dx = dx / len * MAX_DRAG; dy = dy / len * MAX_DRAG; }
   dragVec = { x: dx, y: dy };
@@ -675,6 +747,7 @@ canvas.addEventListener('pointermove', (e) => {
 function endDrag(e) {
   if (!dragging) return;
   dragging = false;
+  dragAnchor = null;
   if (dragLen < 14) { dragVec = { x: 0, y: 0 }; dragLen = 0; return; }
   // Slingshot: velocity follows the pull vector.
   orb.vx = dragVec.x * POWER_SCALE;
@@ -689,7 +762,120 @@ function endDrag(e) {
   if (e) e.preventDefault();
 }
 canvas.addEventListener('pointerup', endDrag);
-canvas.addEventListener('pointercancel', () => { dragging = false; dragVec = { x: 0, y: 0 }; dragLen = 0; });
+canvas.addEventListener('pointercancel', () => { dragging = false; dragAnchor = null; dragVec = { x: 0, y: 0 }; dragLen = 0; });
+
+// ---------- Booth attract mode + global idle reset ----------
+// An idle title screen starts a self-playing demo: ghost drag, stone
+// arcs over, bonks the beast, repeat on another level, with a pulsing
+// TAP TO PLAY. Any input exits to the title. Separately, 90 s without
+// input anywhere else returns the cabinet to the title for the queue.
+const ATTRACT_IDLE_MS = 9000;
+const GLOBAL_IDLE_MS = 90000;
+const ATTRACT_LEVELS = [0, 1, 3, 4, 5, 6, 7]; // static targets: demo throw always lands
+let attractTimer = null;
+let attractIdx = 0;
+let attractPhase = 'aim'; // aim | flying | pause
+let attractT = 0;
+let attractVec = { x: 0, y: 0 };
+let lastActivity = Date.now();
+
+function noteActivity() {
+  lastActivity = Date.now();
+  if (state === 'title') armAttractTimer();
+}
+function armAttractTimer() {
+  if (attractTimer) clearTimeout(attractTimer);
+  attractTimer = setTimeout(() => { if (state === 'title') startAttract(); }, ATTRACT_IDLE_MS);
+}
+function findDemoThrow() {
+  // Scan for a winning throw with the game's own physics.
+  for (let a = 25; a <= 70; a += 2) {
+    for (let p = 0.35; p <= 1.0; p += 0.02) {
+      const len = p * MAX_DRAG;
+      const rad = (a * Math.PI) / 180;
+      const vx = Math.cos(rad) * len * POWER_SCALE;
+      const vy = -Math.sin(rad) * len * POWER_SCALE;
+      const b = { x: level.thrower.x, y: level.thrower.y, vx, vy, onSurface: false };
+      let t = 0, won = false;
+      for (let i = 0; i < 600; i++) {
+        const ev = stepBody(b, STEP, level, t);
+        t += STEP;
+        if (checkWinAt(b, level, t)) { won = true; break; }
+        if (ev.settled) break;
+      }
+      if (won) return { x: Math.cos(rad) * len, y: -Math.sin(rad) * len };
+    }
+  }
+  return { x: 120, y: -120 };
+}
+function startAttract() {
+  state = 'attract';
+  attractIdx = 0;
+  loadAttractLevel();
+  showScreen('screen-attract');
+}
+function loadAttractLevel() {
+  loadLevel(ATTRACT_LEVELS[attractIdx % ATTRACT_LEVELS.length]);
+  attractVec = findDemoThrow();
+  attractPhase = 'aim';
+  attractT = 0;
+  dragging = false;
+  dragVec = { x: 0, y: 0 }; dragLen = 0;
+  updateHUD();
+}
+function exitAttract() {
+  dragging = false;
+  goTitle();
+}
+function updateAttract(dt) {
+  levelTime += dt;
+  attractT += dt;
+  if (attractPhase === 'aim') {
+    // Ghost drag: pull vector eases out over ~1.2 s, then release.
+    const k = Math.min(1, attractT / 1.2);
+    const ease = 1 - Math.pow(1 - k, 3);
+    dragging = true;
+    dragVec = { x: attractVec.x * ease, y: attractVec.y * ease };
+    dragLen = Math.hypot(dragVec.x, dragVec.y);
+    if (k >= 1) {
+      dragging = false;
+      orb.vx = attractVec.x * POWER_SCALE;
+      orb.vy = attractVec.y * POWER_SCALE;
+      phase = 'flying';
+      attractPhase = 'flying';
+      attractT = 0;
+      acc = 0;
+    }
+  } else if (attractPhase === 'flying') {
+    orbAngle += dt * (1.5 + Math.abs(orb.vx) * 0.004) * (orb.vx >= 0 ? 1 : -1);
+    acc += dt;
+    let guard = 0;
+    while (acc >= STEP && guard < 12) {
+      const stepTime = levelTime - acc;
+      const ev = stepBody(orb, STEP, level, stepTime);
+      acc -= STEP;
+      guard++;
+      const win = checkWinAt(orb, level, stepTime + STEP);
+      if (win) {
+        hitTarget = win.target;
+        flinchT = 1.4;
+        const p = targetPos(hitTarget, levelTime);
+        burst(p.x, p.y, '#ffcf5e', 26, 240);
+        burst(orb.x, orb.y, '#ff8c2e', 30, 280);
+        attractPhase = 'pause';
+        attractT = 0;
+        break;
+      }
+      if (ev.settled) { attractPhase = 'pause'; attractT = 0; break; }
+    }
+    if (attractT > 6) { attractPhase = 'pause'; attractT = 0; }
+  } else if (attractPhase === 'pause') {
+    if (attractT > 1.6) {
+      attractIdx += 1;
+      loadAttractLevel();
+    }
+  }
+}
 
 // ---------- Rendering ----------
 // Small dark fern fronds at the ground line (fixed positions, no flicker).
@@ -1196,6 +1382,12 @@ function loop(ts) {
   if (flinchT > 0) flinchT -= dt;
   updateParticles(dt);
 
+  if (state === 'attract') updateAttract(dt);
+  // Global booth idle reset: abandoned mid-level/intro/results -> title.
+  if (state !== 'title' && state !== 'attract' && Date.now() - lastActivity > GLOBAL_IDLE_MS) {
+    goTitle();
+  }
+
   if (state === 'playing') {
     levelTime += dt;
     if (phase === 'flying') {
@@ -1231,21 +1423,20 @@ function loop(ts) {
 }
 
 // ---------- Buttons & keys ----------
-$('btn-play').addEventListener('click', () => { sfx.click(); showIntro(0); });
+$('btn-play').addEventListener('click', () => { sfx.click(); freshRun(); startLevelFlow(0); });
 $('btn-levels').addEventListener('click', () => { sfx.click(); buildLevelGrid(); state = 'levels'; showScreen('screen-levels'); });
 $('btn-levels-back').addEventListener('click', () => { sfx.click(); goTitle(); });
 $('btn-start-level').addEventListener('click', () => { sfx.click(); beginLevel(); });
 $('btn-next').addEventListener('click', () => { sfx.click(); nextLevel(); });
-$('btn-replay').addEventListener('click', () => { sfx.click(); showIntro(levelIndex); });
+$('btn-replay').addEventListener('click', () => { sfx.click(); loadLevel(levelIndex); beginLevel(); showLevelBanner(); });
 $('btn-complete-menu').addEventListener('click', () => { sfx.click(); goTitle(); });
-$('btn-retry').addEventListener('click', () => { sfx.click(); showIntro(levelIndex); });
+$('btn-retry').addEventListener('click', () => { sfx.click(); loadLevel(levelIndex); beginLevel(); showLevelBanner(); });
 $('btn-failed-menu').addEventListener('click', () => { sfx.click(); goTitle(); });
 $('btn-again').addEventListener('click', () => {
   sfx.click();
   clearDoneIdleTimer();
-  levelScores = new Array(LEVELS.length).fill(0);
-  totalScore = 0;
-  showIntro(0);
+  freshRun();
+  startLevelFlow(0);
 });
 $('btn-next-player').addEventListener('click', () => { sfx.click(); nextPlayer(); });
 $('btn-done-menu').addEventListener('click', () => { sfx.click(); goTitle(); });
@@ -1261,16 +1452,32 @@ function toggleMute() {
 $('btn-mute').addEventListener('click', toggleMute);
 
 document.addEventListener('keydown', (e) => {
+  noteActivity();
+  if (state === 'attract') { exitAttract(); return; }
   if (state === 'done') armDoneIdleTimer(); // any keypress resets the booth idle countdown
   if (e.key === 'm' || e.key === 'M') toggleMute();
   else if (e.key === 'Escape') { if (state !== 'title') goTitle(); }
-  else if ((e.key === 'r' || e.key === 'R') && state === 'playing') { showIntro(levelIndex); }
+  else if ((e.key === 'r' || e.key === 'R') && state === 'playing') { loadLevel(levelIndex); beginLevel(); showLevelBanner(); }
   else if (e.key === 'Enter' && state === 'intro') { beginLevel(); }
 });
 
-// Any tap on the results screen resets the booth idle countdown.
+// Any tap resets the idle countdowns; a tap during attract exits it.
 document.addEventListener('pointerdown', () => {
+  noteActivity();
+  if (state === 'attract') exitAttract();
   if (state === 'done') armDoneIdleTimer();
+});
+
+// Optional 3-letter initials for the booth leaderboard entry.
+$('done-initials').addEventListener('input', (e) => {
+  noteActivity();
+  const clean = e.target.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase();
+  e.target.value = clean;
+  if (recordedEntry && leaderboard.includes(recordedEntry)) {
+    recordedEntry.name = clean;
+    storeLeaderboard();
+    renderLeaderboards();
+  }
 });
 
 // ---------- Debug / test API (harmless in production) ----------
@@ -1282,6 +1489,10 @@ window.UT = {
   get leaderboard() { return leaderboard.slice(); },
   get doneIdleMs() { return DONE_IDLE_MS; },
   get doneIdleArmed() { return doneIdleTimer !== null; },
+  get attractPhase() { return attractPhase; },
+  get runStars() { return runStars.slice(); },
+  startAttract, exitAttract, showDone, goTitle, startLevelFlow,
+  debugSetRun(total, stars) { totalScore = total; runStars = stars.slice(); },
   levels: LEVELS,
   startLevel(i) {
     loadLevel(i);
@@ -1319,4 +1530,5 @@ state = 'title';
 showScreen('screen-title');
 updateHUD();
 renderLeaderboards();
+armAttractTimer();
 requestAnimationFrame(loop);

@@ -352,9 +352,91 @@ h2 {
 .board-row.first { color: var(--gold); font-weight: 800; }
 .board-rank { width: 20px; font-weight: 900; color: var(--muted); text-align: center; }
 .board-row.first .board-rank { color: var(--gold); }
+.board-name { font-weight: 900; letter-spacing: 1px; color: var(--amber-soft); }
 .board-score { font-weight: 800; }
 .board-stars { color: var(--gold); font-size: 12px; letter-spacing: 1px; }
 .board-date { margin-left: auto; color: var(--muted); font-size: 12px; }
+
+/* Attract mode overlay: demo stays visible behind TAP TO PLAY */
+.overlay.attract {
+  background: linear-gradient(180deg, rgba(20, 12, 6, 0.45), rgba(20, 12, 6, 0) 35%, rgba(20, 12, 6, 0) 70%, rgba(20, 12, 6, 0.5));
+  backdrop-filter: none;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.attract-wrap { text-align: center; margin-top: 4%; pointer-events: none; }
+.attract-title {
+  font-size: clamp(28px, 6vw, 52px);
+  font-weight: 900;
+  letter-spacing: 5px;
+  color: var(--bone);
+  text-shadow: 0 3px 0 rgba(0,0,0,0.45), 0 0 34px rgba(255, 140, 46, 0.55);
+}
+.attract-tap {
+  margin-top: 10px;
+  font-size: clamp(18px, 3.4vw, 28px);
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: var(--gold);
+  text-shadow: 0 2px 0 rgba(0,0,0,0.5), 0 0 22px rgba(255, 201, 60, 0.8);
+  animation: tapPulse 1.1s ease-in-out infinite;
+}
+@keyframes tapPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.96); }
+}
+
+/* Non-blocking level hint banner */
+#level-banner {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 9px 18px;
+  text-align: center;
+  z-index: 6;
+  pointer-events: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+#level-banner b { letter-spacing: 1.5px; font-size: 15px; color: var(--amber-soft); }
+#level-banner span { font-size: 13.5px; color: #e8dcc0; }
+#level-banner.hidden { display: none; }
+
+/* Optional leaderboard initials */
+.initials-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+#done-initials {
+  width: 76px;
+  font: inherit;
+  font-weight: 900;
+  font-size: 18px;
+  letter-spacing: 4px;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--gold);
+  background: rgba(23, 16, 10, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 4px 7px 8px;
+  outline: none;
+}
+#done-initials:focus { border-color: var(--amber); }
 
 /* Toast */
 #toast {
